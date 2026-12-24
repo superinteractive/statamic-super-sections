@@ -10,12 +10,12 @@ use Illuminate\Support\Facades\File;
 use SuperInteractive\StatamicSuperSections\Support\PageSectionRegistry;
 use SuperInteractive\StatamicSuperSections\Support\SectionPreviews;
 
-final class FinishSectionPreview extends Command
+final class AttachSectionPreview extends Command
 {
-    protected $signature = 'sections:finish-preview
+    protected $signature = 'sections:attach-preview
     {handle : Registered snake-case page-section handle}
     {source : Local rendered-section screenshot}
-    {--name= : Destination JPG filename, reusing the current basename when available}';
+    {--name= : Destination relative JPG path, reusing the current path when available}';
 
     protected $description = 'Compress a rendered section screenshot and attach it as the CMS set preview.';
 
@@ -46,8 +46,22 @@ final class FinishSectionPreview extends Command
             return self::FAILURE;
         }
 
-        if (! preg_match('/^[a-z0-9][a-z0-9-]*\.jpg$/', $name)) {
-            $this->error(__('The preview filename must be a simple .jpg basename.'));
+        if (! $previews->validName($name)) {
+            $this->error(__('The preview must have a safe relative .jpg path.'));
+
+            return self::FAILURE;
+        }
+
+        foreach ($sets as $otherHandle => $set) {
+            if ($otherHandle !== $handle && ($set['image'] ?? null) === $name) {
+                $this->error("Preview {$name} is already used by {$otherHandle}.");
+
+                return self::FAILURE;
+            }
+        }
+
+        if (($sets[$handle]['image'] ?? null) !== $name && $previews->exists($name)) {
+            $this->error("Preview {$name} already exists.");
 
             return self::FAILURE;
         }
@@ -68,14 +82,16 @@ final class FinishSectionPreview extends Command
 
         $jpeg = $this->compress($image);
 
+        $group = $sets[$handle]['group'];
+        $configuration['fields'][0]['field']['sets'][$group]['sets'][$handle]['image'] = $name;
+        $registry->render($configuration);
+
         if ($jpeg === '' || ! $previews->put($name, $jpeg)) {
             $this->error("Could not save preview {$name}.");
 
             return self::FAILURE;
         }
 
-        $group = $sets[$handle]['group'];
-        $configuration['fields'][0]['field']['sets'][$group]['sets'][$handle]['image'] = $name;
         $registry->save($configuration);
 
         $this->info(__('Preview attached to :handle: :path (:size KB).', [

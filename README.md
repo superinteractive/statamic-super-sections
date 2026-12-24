@@ -39,6 +39,30 @@ page-sections.hero
 article-sections.text
 ```
 
+## Scaffold and audit page sections
+
+The generator creates app-owned classes, Blade views and Statamic fieldsets, and registers the set under an **existing group** in `resources/fieldsets/page_sections.yaml`. Article sections are intentionally manual because their Bard fieldset and insertion rules vary by project.
+
+```bash
+php artisan make:page-section QuotePanel \
+  --group=storytelling --display="Quote Panel" --display-nl="Citaat" \
+  --field="quote:textarea:Quote" --field-nl="quote:Citaattekst" --test
+
+php artisan sections:attach-preview quote_panel /path/to/preview.png
+php artisan sections:audit
+```
+
+- Use a class name or snake-case handle. Interactive mode requests missing inputs; automation should pass all options and `--no-interaction`.
+- Supported field types: `text`, `textarea`, `toggle`, `super_link`, `assets`, and `simple_content`. Use `--field=simple_content:simple_content` to import the existing fieldset without redundant labels. Install Super Link and define the assets container before generating fields that use them.
+- Use `--test` to scaffold a Pest behavior test. Finish the actual component layout and extend its tests before use. `--force` replaces generated files only when explicitly selected; do not use it to move a registered set between groups. Failed scaffolds roll back file changes.
+- Labels are stored as collision-safe `cms.*` JSON translation keys. This keeps generic application and Statamic controls independent. Provide English and Dutch labels. The package supplies these CMS labels to regional Dutch and other locale catalogs without changing the locale or core translations.
+- Every page-section wrapper uses `page-section="quote-panel"` (kebab case). This lets the preview workflow select the rendered section. A `container` CSS class is not required by the audit.
+- Register direct-use, non-CMS section components in `config/super-sections.php` as `['template_sections' => ['footer_panel']]` so the audit does not require CMS sets for them.
+- `sections:attach-preview` accepts a local screenshot, compresses it to JPEG, and stores the registered relative path (optionally specify `--name=folder/quote-panel.jpg`). Replacing the same section's registered preview clears its Glide cache; another section's preview cannot be overwritten.
+- `sections:audit --skip-previews` skips image registration and storage checks; `--skip-translations` skips translation checks but still resolves imported fieldsets and performs structural checks. The audit is page-section-specific, not a global CMS audit.
+
+For Laravel Boost, opt into `superinteractive/statamic-super-sections` in the project's `boost.json` package list and run the project's normal Boost update so agents can discover the package skill.
+
 ## Set Preview Images
 
 Statamic 6+ only. On Statamic 5 the package does not change set previews.
@@ -51,7 +75,7 @@ sets:
     image: hero-page-section.jpg
 ```
 
-The package registers a `set_previews` disk with root `resources/set-previews`, unless the project already defines that disk. It also sets `statamic.assets.set_preview_images` to the `set_previews` container. Remove both from the project config. A project cannot override this setting.
+The package registers a `set_previews` disk with root `resources/set-previews`, unless the project already defines that disk. The commands support a project-defined root and relative subfolders on this disk. It also sets `statamic.assets.set_preview_images` to the `set_previews` container. Keep that setting package-owned; define the disk in the project only when a custom root is needed.
 
 The project keeps the container. With the file container driver, put this in the asset containers directory, for example `resources/_statamic/asset-containers/set_previews.yaml`:
 

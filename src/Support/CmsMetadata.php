@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace SuperInteractive\StatamicSuperSections\Support;
 
-use Illuminate\Support\Facades\File;
-use Statamic\Facades\Form;
-use Statamic\Facades\GlobalSet;
-use Symfony\Component\Yaml\Yaml;
+use Illuminate\Support\Facades\Lang;
+use Statamic\Facades\Fieldset;
+use Throwable;
 
 class CmsMetadata
 {
@@ -15,144 +14,91 @@ class CmsMetadata
 
     private const array CONTENT_KEYS = ['default', 'validate', 'if', 'unless', 'hide', 'show'];
 
-    public function __construct(private CmsTranslations $translations) {}
-
-    public function strings(array $schema, string $path): array
+    public function issues(array $schema, string $path, array $imports = [], bool $checkTranslations = true): array
     {
-        $strings = [];
+        $issues = [];
 
         foreach ($schema as $key => $value) {
             $location = "{$path}.{$key}";
 
-            if (in_array($key, self::CONTENT_KEYS, true)) {
+            // These are maps of handles, not field settings. A group or set
+            // called "default", "show" or "hide" must still be inspected.
+            if (in_array($key, ['sets', 'sections', 'groups'], true) && is_array($value)) {
+                foreach ($value as $handle => $definition) {
+                    if (is_array($definition)) {
+                        $issues = [...$issues, ...$this->issues($definition, "{$location}.{$handle}", $imports, $checkTranslations)];
+                    }
+                }
+
                 continue;
             }
 
-            if (in_array($key, self::LABEL_KEYS, true) && is_string($value) && mb_trim($value) !== '') {
-                $strings[$location] = $value;
-            } elseif ($key === 'options' && is_array($value)) {
-                foreach ($value as $option => $label) {
-                    if (is_string($label)) {
-                        $strings["{$location}.{$option}"] = $label;
-                    } elseif (is_array($label)) {
-                        if (isset($label['key'], $label['value']) && is_string($label['value'])) {
-                            $strings["{$location}.{$option}.value"] = $label['value'];
-                        }
-
-                        $strings += $this->strings($label, "{$location}.{$option}");
-                    }
-                }
-            } elseif (is_array($value)) {
-                $strings += $this->strings($value, $location);
-            }
-        }
-
-        return $strings;
-    }
-
-    public function withTranslationKeys(array $schema): array
-    {
-        foreach ($schema as $key => $value) {
-            if (in_array($key, self::CONTENT_KEYS, true)) {
-                continue;
-            }
-
-            if (in_array($key, self::LABEL_KEYS, true) && is_string($value) && mb_trim($value) !== '') {
-                $schema[$key] = $this->translations->metadataKey($value);
-            } elseif ($key === 'options' && is_array($value)) {
-                foreach ($value as $option => $label) {
-                    if (is_array($label) && isset($label['key'], $label['value']) && is_string($label['value'])) {
-                        $label['value'] = $this->translations->metadataKey($label['value']);
-                    }
-
-                    $schema[$key][$option] = is_string($label)
-                        ? $this->translations->metadataKey($label)
-                        : (is_array($label) ? $this->withTranslationKeys($label) : $label);
-                }
-            } elseif (is_array($value)) {
-                $schema[$key] = $this->withTranslationKeys($value);
-            }
-        }
-
-        return $schema;
-    }
-
-    public function issues(array $schema, string $path, array $imports = []): array
-    {
-        $issues = [];
-
-        foreach ($this->strings($schema, $path) as $location => $label) {
-            $source = 'cms.'.$this->translations->source($label);
-
-            foreach (['en', 'nl'] as $locale) {
-                $catalog = $this->translations->catalog($locale);
-
-                if (! isset($catalog[$source]) || ! is_string($catalog[$source]) || mb_trim($catalog[$source]) === '') {
-                    $issues[] = "{$location}: missing {$locale} translation for {$label}";
-                }
-            }
-        }
-
-        foreach ($schema as $key => $value) {
             if (in_array($key, self::CONTENT_KEYS, true)) {
                 continue;
             }
 
             if ($key === 'import' && is_string($value)) {
                 if (in_array($value, $imports, true)) {
-                    $issues[] = "{$path}.import: circular fieldset import {$value}";
+                    $issues[] = "{$location}: circular fieldset import {$value}";
 
                     continue;
                 }
 
-                $file = resource_path("fieldsets/{$value}.yaml");
+                try {
+                    $fieldset = Fieldset::find($value);
+                    if (! $fieldset) {
+                        $issues[] = "{$location}: missing fieldset {$value}";
 
-                if (! File::exists($file)) {
-                    $issues[] = "{$path}.import: missing fieldset {$value}";
+                        continue;
+                    }
+                    $contents = $fieldset->contents();
+                    if (empty($contents['fields']) && empty($contents['sections'])) {
+                        $issues[] = "{$location}: empty fieldset {$value}";
 
+                        continue;
+                    }
+                    $issues = [...$issues, ...$this->issues($contents, "{$path}.import({$value})", [...$imports, $value], $checkTranslations)];
+                } catch (Throwable) {
+                    $issues[] = "{$location}: invalid fieldset {$value}";
+                }
+            } elseif ($checkTranslations && in_array($key, self::LABEL_KEYS, true) && is_string($value) && mb_trim($value) !== '') {
+                $issues = [...$issues, ...$this->translationIssues($value, $location)];
+            } elseif ($key === 'options' && is_array($value)) {
+                if (! $checkTranslations) {
                     continue;
                 }
-
-                $issues = [...$issues, ...$this->issues(Yaml::parseFile($file), "{$path}.import({$value})", [...$imports, $value])];
+                foreach ($value as $option => $label) {
+                    $label = is_array($label) ? ($label['value'] ?? null) : $label;
+                    if (is_string($label)) {
+                        $issues = [...$issues, ...$this->translationIssues($label, "{$location}.{$option}")];
+                    }
+                }
             } elseif (is_array($value)) {
-                $issues = [...$issues, ...$this->issues($value, "{$path}.{$key}", $imports)];
+                $issues = [...$issues, ...$this->issues($value, $location, $imports, $checkTranslations)];
             }
         }
 
         return array_values(array_unique($issues));
     }
 
-    public function audit(): array
+    private function translationIssues(string $label, string $location): array
     {
         $issues = [];
 
-        foreach (['blueprints', 'fieldsets', '_statamic'] as $directory) {
-            if (! is_dir(resource_path($directory))) {
+        // Statamic passes the literal label to Laravel's translator. Do not
+        // manufacture a cms. key or treat an unrelated prefixed key as a match.
+        // Plain English labels are valid English fallbacks; explicit cms. keys
+        // must resolve in English as well as Dutch.
+        foreach (['en', 'nl'] as $locale) {
+            if ($locale === 'en' && ! str_starts_with($label, 'cms.')) {
                 continue;
             }
-
-            foreach (File::allFiles(resource_path($directory)) as $file) {
-                if ($file->getExtension() === 'yaml') {
-                    $issues = [...$issues, ...$this->issues(Yaml::parseFile($file->getPathname()) ?? [], str_replace(base_path().'/', '', $file->getPathname()))];
-                }
+            $translated = Lang::get($label, [], $locale, false);
+            if (! Lang::hasForLocale($label, $locale) || ! is_string($translated) || mb_trim($translated) === '') {
+                $issues[] = "{$location}: missing {$locale} translation for {$label}";
             }
         }
 
-        if (is_file(resource_path('preferences.yaml'))) {
-            $issues = [...$issues, ...$this->issues(Yaml::parseFile(resource_path('preferences.yaml')) ?? [], 'preferences.yaml')];
-        }
-
-        foreach (Form::all() as $form) {
-            $issues = [...$issues, ...$this->issues([
-                'title' => $form->title(),
-                'blueprint' => $form->blueprint()->contents(),
-            ], 'forms.'.$form->handle())];
-        }
-
-        foreach (GlobalSet::all() as $set) {
-            $issues = [...$issues, ...$this->issues(['title' => $set->title()], 'globals.'.$set->handle())];
-        }
-
-        return array_values(array_unique($issues));
+        return $issues;
     }
 }

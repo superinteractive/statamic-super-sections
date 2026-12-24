@@ -10,18 +10,19 @@ use Illuminate\Support\Str;
 use SuperInteractive\StatamicSuperSections\Support\CmsMetadata;
 use SuperInteractive\StatamicSuperSections\Support\PageSectionRegistry;
 use SuperInteractive\StatamicSuperSections\Support\SectionPreviews;
+use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
 
 final class AuditSections extends Command
 {
-    protected $signature = 'sections:audit {--skip-previews : Skip preview registration and file checks}';
+    protected $signature = 'sections:audit {--skip-previews : Skip preview registration and file checks} {--skip-translations : Skip translation checks}';
 
     protected $description = 'Check page-section registrations, files, and preview assets.';
 
     public function handle(PageSectionRegistry $registry, CmsMetadata $metadata, SectionPreviews $previews): int
     {
         $configuration = $registry->read();
-        $issues = $metadata->issues($configuration, 'resources/fieldsets/page_sections.yaml');
+        $issues = $metadata->issues($configuration, 'resources/fieldsets/page_sections.yaml', checkTranslations: ! $this->option('skip-translations'));
         $sets = $registry->sets($configuration);
 
         $templates = config('super-sections.template_sections', []);
@@ -63,19 +64,19 @@ final class AuditSections extends Command
                 if (! str_contains($contents, "page-section=\"{$slug}\"")) {
                     $issues[] = "{$handle}: missing page-section wrapper attribute";
                 }
-
-                if (! str_contains($contents, 'container')) {
-                    $issues[] = "{$handle}: missing container class";
-                }
             }
 
             $fieldset = base_path("resources/fieldsets/page_section_{$handle}.yaml");
 
             if (File::exists($fieldset)) {
-                $fields = Yaml::parseFile($fieldset)['fields'] ?? null;
+                try {
+                    $fields = Yaml::parseFile($fieldset)['fields'] ?? null;
 
-                if (! is_array($fields)) {
-                    $issues[] = "{$handle}: invalid fieldset fields";
+                    if (! is_array($fields) || $fields === []) {
+                        $issues[] = "{$handle}: invalid or empty fieldset fields";
+                    }
+                } catch (ParseException) {
+                    $issues[] = "{$handle}: invalid fieldset YAML";
                 }
             }
 

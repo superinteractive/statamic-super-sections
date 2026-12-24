@@ -14,9 +14,15 @@ use Statamic\Eloquent\Assets\AssetRepository as EloquentAssetRepository;
 use Statamic\Fieldtypes\Sets;
 use Statamic\Providers\AddonServiceProvider;
 use Statamic\Statamic;
+use SuperInteractive\StatamicSuperSections\Support\CmsTranslationLoader;
 
 final class ServiceProvider extends AddonServiceProvider
 {
+    public function register(): void
+    {
+        $this->app->extend('translation.loader', fn ($loader, $app) => new CmsTranslationLoader($loader, $app['path.lang']));
+    }
+
     public function bootAddon(): void
     {
         Blade::componentNamespace(

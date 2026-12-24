@@ -36,3 +36,17 @@ it('only exempts configured template components', function (): void {
     config()->set('super-sections.template_sections', ['footer_panel']);
     $this->artisan('sections:audit')->assertSuccessful();
 });
+
+it('reports an empty or malformed imported section fieldset without crashing', function (string $contents): void {
+    $this->scaffoldPanel();
+    File::put(resource_path('fieldsets/page_section_example_panel.yaml'), $contents);
+    $this->artisan('sections:audit', ['--skip-previews' => true, '--skip-translations' => true])
+        ->expectsOutputToContain('fieldset')
+        ->assertFailed();
+})->with(['', 'fields: [']);
+
+it('accepts a full-width section without a container class', function (): void {
+    $this->scaffoldPanel();
+    File::put(resource_path('views/components/page-sections/example-panel.blade.php'), '<section page-section="example-panel"></section>');
+    $this->artisan('sections:audit', ['--skip-previews' => true])->assertSuccessful();
+});
