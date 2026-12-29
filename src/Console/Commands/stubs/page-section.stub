@@ -1,0 +1,24 @@
+<?php
+
+declare(strict_types=1);
+
+namespace {{ namespace }};
+
+use Illuminate\Contracts\View\View;
+use SuperInteractive\StatamicSuperSections\View\Components\SectionComponent;
+
+final class {{ class }} extends SectionComponent
+{
+{{ properties }}
+
+    public function __construct(
+{{ parameters }}
+    ) {
+{{ assignments }}
+    }
+
+    public function render(): View
+    {
+        return view('components.page-sections.{{ slug }}');
+    }
+}
