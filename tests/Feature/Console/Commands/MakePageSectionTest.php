@@ -123,6 +123,27 @@ it('accepts a class name and creates only the requested files', function (): voi
 
     expect(is_file(app_path('View/Components/PageSections/QuotePanel.php')))->toBeTrue()
         ->and(is_file(base_path('tests/Feature/View/Components/PageSections/QuotePanelTest.php')))->toBeFalse();
+
+    $this->artisan('sections:audit', ['--skip-previews' => true])->assertSuccessful();
+});
+
+it('creates non-executable files and preserves existing catalog permissions', function (): void {
+    file_put_contents(lang_path('nl.json'), '{}');
+    chmod(lang_path('nl.json'), 0640);
+
+    $this->scaffoldPanel();
+
+    foreach ([
+        app_path('View/Components/PageSections/ExamplePanel.php'),
+        resource_path('views/components/page-sections/example-panel.blade.php'),
+        resource_path('fieldsets/page_section_example_panel.yaml'),
+        base_path('tests/Feature/View/Components/PageSections/ExamplePanelTest.php'),
+        lang_path('en.json'),
+    ] as $path) {
+        expect(fileperms($path) & 0777)->toBe(0666 & ~umask());
+    }
+
+    expect(fileperms(lang_path('nl.json')) & 0777)->toBe(0640);
 });
 
 it('removes partial files and restores existing catalogs after a failed scaffold', function (): void {
@@ -153,7 +174,10 @@ it('protects reserved section and Blade field handles', function (string $handle
     ])->assertFailed();
 
     expect(is_file(app_path('View/Components/PageSections/QuotePanel.php')))->toBeFalse();
-})->with(['type', 'slot', 'component']);
+})->with([
+    'type', 'slot', 'component', 'factory', 'data', 'view', 'render', 'resolve',
+    'resolve_view', 'should_render', 'with_attributes', 'with_name', 'property_cache',
+]);
 
 it('fails before writing when a required fieldtype or container is missing', function (string $type): void {
     $this->artisan('make:page-section', [

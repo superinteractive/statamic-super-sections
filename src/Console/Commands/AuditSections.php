@@ -47,9 +47,6 @@ final class AuditSections extends Command
                 "app/View/Components/PageSections/{$class}.php",
                 "resources/views/components/page-sections/{$slug}.blade.php",
                 "resources/fieldsets/page_section_{$handle}.yaml",
-                File::exists(base_path("tests/Feature/PageSections/{$class}Test.php"))
-                    ? "tests/Feature/PageSections/{$class}Test.php"
-                    : "tests/Feature/View/Components/PageSections/{$class}Test.php",
             ] as $path) {
                 if (! File::exists(base_path($path))) {
                     $issues[] = "{$handle}: missing {$path}";

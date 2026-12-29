@@ -7,6 +7,7 @@ namespace SuperInteractive\StatamicSuperSections\Console\Commands;
 use Illuminate\Console\GeneratorCommand;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use Illuminate\View\Component;
 use InvalidArgumentException;
 use Statamic\Facades\AssetContainer;
 use Statamic\Facades\Fieldset;
@@ -261,19 +262,22 @@ final class MakePageSection extends GeneratorCommand
             }
 
             [$handle, $type, $display] = array_pad($parts, 3, '');
+            $property = Str::camel($handle);
             $isImport = $type === 'simple_content';
             $displayNl = $translations[$handle] ?? '';
 
             if (! preg_match('/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/', $handle)
                 || ! in_array($type, ['text', 'textarea', 'toggle', 'super_link', 'assets', 'simple_content'], true)
                 || (! $isImport && (mb_trim($display) === '' || mb_trim($displayNl) === ''))
-                || in_array(Str::camel($handle), ['this', 'attributes', 'componentName', 'except', 'type', 'slot', 'component'], true)
-                || isset($fields[Str::camel($handle)])
+                || in_array($property, ['this', 'type', 'slot', 'component'], true)
+                || property_exists(Component::class, $property)
+                || method_exists(Component::class, $property)
+                || isset($fields[$property])
                 || ($type === 'simple_content' && $handle !== 'simple_content')) {
                 return null;
             }
 
-            $fields[Str::camel($handle)] = ['handle' => $handle, 'type' => $type, 'display' => mb_trim($display), 'display_nl' => mb_trim($displayNl)];
+            $fields[$property] = ['handle' => $handle, 'type' => $type, 'display' => mb_trim($display), 'display_nl' => mb_trim($displayNl)];
         }
 
         $unusedLabels = array_diff(array_keys($translations), array_column($fields, 'handle'));
@@ -337,7 +341,7 @@ final class MakePageSection extends GeneratorCommand
                     $directory = dirname($directory);
                 }
                 File::ensureDirectoryExists(dirname($path));
-                File::replace($path, $contents, $originals[$path][1] ?? null);
+                File::replace($path, $contents, $originals[$path][1] ?? (0666 & ~umask()));
                 if (File::get($path) !== $contents) {
                     throw new InvalidArgumentException("Could not write {$path}.");
                 }
